@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5a4dfb99a5c9984489af992b485a6d64, type: 3}
+  m_Name: Odins Sacrifice SO
+  m_EditorClassIdentifier: Assembly-CSharp::OdinsSacrificeSO
+  Name: Odin's Sacrifice
+  Icon: {fileID: 0}
+  Options:
+  - Cost: 6
+    Value: 3
+    ButtonText: '6 Tokens: Gain 3 Tokens per health'
+  - Cost: 8
+    Value: 4
+    ButtonText: '8 Tokens: Gain 4 Tokens per health'
+  - Cost: 10
+    Value: 5
+    ButtonText: '10 Tokens: Gain 5 Tokens per health'
+  Priority: 7
+  EffectResolutionTime: 1
+  Description: "After the Resolution phase, sacrifice any \nnumber of your health. Gain favor \ntokens per health sacrificed."
