@@ -4,6 +4,7 @@ public class GodFavor
     public string Name => Data.Name;
     public FavorOption SelectedOption;
     public Player Owner { get; }
+    public bool IsCancelled;
 
     public GodFavor(GodFavorSO data, Player owner)
     {

@@ -1,23 +1,52 @@
+using System;
 using System.Collections.Generic;
 
 public class PlayerCombatStats
 {
+    // die symbol counters in a round
     public int Axes;
     public int Arrows;
     public int Helmets;
     public int Shields;
     public int Hands;
     public int GoldenDice;
+
+    // modifications for constellations & optional rules
+    public int BonusMeleeDamage;
+    public int BonusRangedDamage;
+    public int BonusDirectDamage;        // not blockable by other dice
+    public int TokenPerGoldenDie = 1;
+    public int BonusStealTokens;
+    public int DamageReflection;         // reflects up to X incoming damage
+    public bool IgnoreEnemyDefense;
+    public bool PreventDamageThisRound;
+    public bool CancelFavorSteal;        // opponent cannot steal tokens this round
+
+    // resulting stats at runtime (assigned in ApplyRoundResults)
+    public int BlockedAxes;
+    public int BlockedArrows;
+    public int BlockedTotal => BlockedAxes + BlockedArrows;
+    public int DamageDealt;
+    public int DamageTaken;
+    public int TokensGainedFromGold;
+    public int TokensStolen;
 }
 
 public class CombatContext
 {
+    public Player FirstPlayer { get; }
+    public Player SecondPlayer { get; }
     public Dictionary<Player, PlayerCombatStats> Stats { get; } = new Dictionary<Player, PlayerCombatStats>();
 
-    public CombatContext(Player p1, Player p2)
+    // for effects after the attack-/block-calculation
+    public List<Action<CombatContext>> PostCombatCallbacks { get; } = new List<Action<CombatContext>>();
+
+    public CombatContext(Player firstPlayer, Player secondPlayer)
     {
-        Stats[p1] = CountDice(p1);
-        Stats[p2] = CountDice(p2);
+        FirstPlayer = firstPlayer;
+        SecondPlayer = secondPlayer;
+        Stats[firstPlayer] = CountDice(firstPlayer);
+        Stats[secondPlayer] = CountDice(secondPlayer);
     }
 
     private PlayerCombatStats CountDice(Player player)

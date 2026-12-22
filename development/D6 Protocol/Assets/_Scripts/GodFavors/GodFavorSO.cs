@@ -3,8 +3,8 @@ using UnityEngine;
 
 public enum ResolveEffect
 {
-    BeforeResolutionPhase,
-    AfterResolutionPhase
+    BeforeResolutionPhase = 0,
+    AfterResolutionPhase = 1
 }
 
 [Serializable]
@@ -20,7 +20,8 @@ public class GodFavorContext
     public Player Owner;
     public Player Opponent;
     public FavorOption SelectedOption;
-    public CombatContext Combat; // null in BeforeResolution, filled in Resolution (or before!)
+    public CombatContext Combat;
+    public GodFavor OpponentFavor;
     public int InputValue;
 }
 
@@ -34,9 +35,5 @@ public abstract class GodFavorSO : ScriptableObject
     [Multiline(5)] public string Description;
 
     public virtual bool RequiresPlayerInput => false;
-
-    /// <summary>
-    /// executes the effect and gives back a short UI-text (e. g. "+4 Health").
-    /// </summary>
     public abstract string Execute(GodFavorContext context);
 }

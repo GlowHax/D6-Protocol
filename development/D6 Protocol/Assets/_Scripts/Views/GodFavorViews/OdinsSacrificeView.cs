@@ -1,6 +1,6 @@
-using System.Collections;
-using System.Collections.Generic;
+using System;
 using TMPro;
+using UnityEngine;
 using UnityEngine.UI;
 
 public class OdinsSacrificeView : View
@@ -11,14 +11,39 @@ public class OdinsSacrificeView : View
     public TMP_Text FavorTokenCounterText;
     public Button NextButton;
 
-    private void Start()
+    private int tokensPerHealth = 1;
+
+    public void Init(GodFavor favor, Action<int> onConfirm)
     {
-        NextButton.onClick.AddListener(() => GameManager.Instance.ResolveNextGodFavor());
+        Player owner = favor.Owner;
+        tokensPerHealth = favor.SelectedOption.Value;
+
+        TitleText.text = $"Odin's Sacrifice ({owner.Name})";
+
+        _Slider.wholeNumbers = true;
+        _Slider.minValue = 0;
+        _Slider.maxValue = Math.Max(0, owner.Health - 1);
+        _Slider.value = 0;
+
+        _Slider.onValueChanged.RemoveAllListeners();
+        _Slider.onValueChanged.AddListener(_ => UpdateCounters());
+        UpdateCounters();
+
+        NextButton.onClick.RemoveAllListeners();
+        NextButton.interactable = true;
+        NextButton.onClick.AddListener(() =>
+        {
+            NextButton.interactable = false; // schützt vor Doppelklick
+            onConfirm?.Invoke((int)_Slider.value);
+        });
     }
 
     public void UpdateCounters()
     {
-        HPCounterText.text = _Slider.value.ToString();
-        FavorTokenCounterText.text = _Slider.value.ToString();
+        int sacrificed = (int)_Slider.value;
+        int gained = sacrificed * tokensPerHealth;
+
+        HPCounterText.text = $"-{sacrificed} O2";
+        FavorTokenCounterText.text = $"+{gained} Tokens";
     }
 }

@@ -35,6 +35,8 @@ public class GameManager : StaticInstance<GameManager>
 
     public static event Action<Player> OnActivePlayerChanged;
 
+    public CombatContext CurrentCombat { get; private set; }
+
     private void Start()
     {
         ChangeState(GameState.MainMenu);
@@ -79,6 +81,8 @@ public class GameManager : StaticInstance<GameManager>
                 RoundCounter++;
                 Player1.ResetDiceForRound(DiceData);
                 Player2.ResetDiceForRound(DiceData);
+                CurrentCombat = null;
+                FavorsInResolvingOrder?.Clear();
 
                 if (RoundCounter > 1 && BeginningPlayer == PlayerOrder.First.Value)
                 {
@@ -128,19 +132,27 @@ public class GameManager : StaticInstance<GameManager>
 
     public void EndRound()
     {
-        Player losingPlayer = null;
-        foreach (Player player in PlayerOrder)
+        CurrentCombat = null;
+        FavorsInResolvingOrder.Clear();
+
+        bool p1Dead = Player1.Health <= 0;
+        bool p2Dead = Player2.Health <= 0;
+
+        if (p1Dead || p2Dead)
         {
-            if (player.Health <= 0)
+            string winnerName;
+            if (p1Dead && p2Dead)
             {
-                losingPlayer = player;
+                // Tie-Breaker, if both players drop to 0 health at the same time
+                winnerName = (BeginningPlayer == Player1) ? Player2.Name : Player1.Name;
             }
-        }
-        if (losingPlayer != null)
-        {
-            Player winner = (losingPlayer == Player1) ? Player2 : Player1;
+            else
+            {
+                winnerName = p1Dead ? Player2.Name : Player1.Name;
+            }
+
             var victoryView = UIManager.Instance.ShowView("VictoryView") as VictoryView;
-            victoryView?.ShowWinner(winner.Name);
+            victoryView?.ShowWinner(winnerName);
         }
         else
         {
@@ -158,6 +170,8 @@ public class GameManager : StaticInstance<GameManager>
 
         if (State == GameState.FavorPhase)
         {
+            PrepareFavorResolutionIfNeeded();
+
             foreach (GodFavor favor in FavorsInResolvingOrder)
             {
                 if (favor.Data.EffectResolutionTime == ResolveEffect.BeforeResolutionPhase)
@@ -169,7 +183,7 @@ public class GameManager : StaticInstance<GameManager>
             }
             ChangeState(GameState.ResolutionPhase);
         }
-        else if(State == GameState.ResolutionPhase)
+        else if (State == GameState.ResolutionPhase)
         {
             foreach (GodFavor favor in FavorsInResolvingOrder)
             {
@@ -180,8 +194,17 @@ public class GameManager : StaticInstance<GameManager>
                     return;
                 }
             }
-            GameManager.Instance.EndRound();
-        } 
+            EndRound();
+        }
+    }
+
+    private void PrepareFavorResolutionIfNeeded()
+    {
+        if (CurrentCombat != null) return;
+
+        Player otherPlayer = (BeginningPlayer == Player1) ? Player2 : Player1;
+        CurrentCombat = new CombatContext(BeginningPlayer, otherPlayer);
+        SortFavorsForResolution();
     }
 
     private void ResolveSingleFavor(GodFavor favor)
@@ -192,10 +215,16 @@ public class GameManager : StaticInstance<GameManager>
 
         OnActivePlayerChanged?.Invoke(owner);
 
+        if (favor.IsCancelled)
+        {
+            var cancelledView = UIManager.Instance.ShowView("FavorResolutionView") as FavorResolutionView;
+            cancelledView?.Show(favor, "Blocked / Cancelled!");
+            return;
+        }
+
         if (owner.FavorTokens < option.Cost)
         {
-            UIManager.Instance.ShowView("NotEnoughFavorTokenView");
-            var notEnoughView = UIManager.Instance.CurrentView as NotEnoughFavorTokenView;
+            var notEnoughView = UIManager.Instance.ShowView("NotEnoughFavorTokenView") as NotEnoughFavorTokenView;
             notEnoughView?.Init(favor);
             return;
         }
@@ -205,7 +234,9 @@ public class GameManager : StaticInstance<GameManager>
         {
             Owner = owner,
             Opponent = opponent,
-            SelectedOption = option
+            SelectedOption = option,
+            Combat = CurrentCombat,
+            OpponentFavor = opponent.SelectedGodFavor
         };
 
         if (favor.Data.RequiresPlayerInput && favor.Data is OdinsSacrificeSO)
@@ -213,20 +244,14 @@ public class GameManager : StaticInstance<GameManager>
             var oSView = UIManager.Instance.ShowView("OdinsSacrificeView") as OdinsSacrificeView;
             if (oSView != null)
             {
-                oSView.TitleText.text = $"Odin's Sacrifice ({owner.Name})";
-                oSView._Slider.maxValue = owner.Health - 1;
-                oSView._Slider.onValueChanged.RemoveAllListeners();
-                oSView._Slider.onValueChanged.AddListener(v =>
-                    oSView.FavorTokenCounterText.text = $"+{v * option.Value} favor tokens");
-                oSView.NextButton.onClick.RemoveAllListeners();
-                oSView.NextButton.onClick.AddListener(() =>
+                oSView.Init(favor, inputValue =>
                 {
-                    context.InputValue = (int)oSView._Slider.value;
+                    context.InputValue = inputValue;
                     favor.Data.Execute(context);
                     ResolveNextGodFavor();
                 });
+                return;
             }
-            return;
         }
 
         string resultText = favor.Data.Execute(context);
@@ -237,39 +262,119 @@ public class GameManager : StaticInstance<GameManager>
     ///<summary>returns winner if there is any</summary>
     public void ApplyRoundResults()
     {
-        Player otherPlayer = (BeginningPlayer == Player1) ? Player2 : Player1;
+        Player first = BeginningPlayer;
+        Player second = (first == Player1) ? Player2 : Player1;
 
-        var combat = new CombatContext(BeginningPlayer, otherPlayer);
-        var firstStats = combat.Stats[BeginningPlayer];
-        var secondStats = combat.Stats[otherPlayer];
+        CurrentCombat ??= new CombatContext(first, second);
+        PlayerCombatStats firstStats = CurrentCombat.Stats[first];
+        PlayerCombatStats secondStats = CurrentCombat.Stats[second];
 
-        // 1. Gold-Dice -> Favor Tokens
-        BeginningPlayer.FavorTokens += firstStats.GoldenDice;
-        otherPlayer.FavorTokens += secondStats.GoldenDice;
+        // 1. Gold-Würfel -> Stern-Tokens
+        firstStats.TokensGainedFromGold = firstStats.GoldenDice * firstStats.TokenPerGoldenDie;
+        secondStats.TokensGainedFromGold = secondStats.GoldenDice * secondStats.TokenPerGoldenDie;
+        first.FavorTokens += firstStats.TokensGainedFromGold;
+        second.FavorTokens += secondStats.TokensGainedFromGold;
 
-        // 2. Attacks (beginner first, then other player)
-        int damageToOther = Math.Max(0, firstStats.Axes - secondStats.Helmets)
-                          + Math.Max(0, firstStats.Arrows - secondStats.Shields);
-        otherPlayer.ChangeHealth(-damageToOther);
+        // 2. Angriffe (Erstziehender greift zuerst an)
+        ApplyAttack(first, firstStats, second, secondStats);
 
-        int damageToFirst = Math.Max(0, secondStats.Axes - firstStats.Helmets)
-                          + Math.Max(0, secondStats.Arrows - firstStats.Shields);
-        BeginningPlayer.ChangeHealth(-damageToFirst);
+        // Nur gegenangreifen, wenn beide Seiten noch leben
+        if (second.Health > 0 && first.Health > 0)
+        {
+            ApplyAttack(second, secondStats, first, firstStats);
+        }
 
-        // 3. Hands 
-        int stolenFromOther = Math.Min(firstStats.Hands, otherPlayer.FavorTokens);
-        otherPlayer.FavorTokens -= stolenFromOther;
-        BeginningPlayer.FavorTokens += stolenFromOther;
+        // 3. UFO / Hände (Tokens stehlen)
+        if (first.Health > 0 && second.Health > 0)
+        {
+            ApplySteal(first, firstStats, second, secondStats);
+            ApplySteal(second, secondStats, first, firstStats);
+        }
 
-        int stolenFromFirst = Math.Min(secondStats.Hands, BeginningPlayer.FavorTokens);
-        BeginningPlayer.FavorTokens -= stolenFromFirst;
-        otherPlayer.FavorTokens += stolenFromFirst;
+        // 4. Nach-Kampf-Callbacks aus aktiven Sternbildern (z. B. Venus)
+        foreach (var callback in CurrentCombat.PostCombatCallbacks)
+        {
+            callback?.Invoke(CurrentCombat);
+        }
+    }
+
+    private void ApplyAttack(
+    Player attacker, PlayerCombatStats attackerStats,
+    Player defender, PlayerCombatStats defenderStats)
+    {
+        int totalAxes = Math.Max(0, attackerStats.Axes + attackerStats.BonusMeleeDamage);
+        int totalArrows = Math.Max(0, attackerStats.Arrows + attackerStats.BonusRangedDamage);
+
+        int effectiveHelmets = attackerStats.IgnoreEnemyDefense ? 0 : Math.Max(0, defenderStats.Helmets);
+        int effectiveShields = attackerStats.IgnoreEnemyDefense ? 0 : Math.Max(0, defenderStats.Shields);
+
+        int blockedAxes = Math.Min(totalAxes, effectiveHelmets);
+        int blockedArrows = Math.Min(totalArrows, effectiveShields);
+
+        defenderStats.BlockedAxes += blockedAxes;
+        defenderStats.BlockedArrows += blockedArrows;
+
+        int unblockedDamage = (totalAxes - blockedAxes)
+                            + (totalArrows - blockedArrows)
+                            + Math.Max(0, attackerStats.BonusDirectDamage);
+
+        if (defenderStats.PreventDamageThisRound)
+        {
+            unblockedDamage = 0;
+        }
+
+        if (unblockedDamage > 0)
+        {
+            int previousHp = defender.Health;
+            defender.ChangeHealth(-unblockedDamage);
+            int actualDamage = previousHp - defender.Health;
+
+            attackerStats.DamageDealt += actualDamage;
+            defenderStats.DamageTaken += actualDamage;
+
+            // Optionale Schadensreflexion (z. B. Saturn)
+            if (defenderStats.DamageReflection > 0 && attacker.Health > 0)
+            {
+                int reflected = Math.Min(actualDamage, defenderStats.DamageReflection);
+                attacker.ChangeHealth(-reflected);
+            }
+        }
+    }
+
+    private void ApplySteal(
+    Player thief, PlayerCombatStats thiefStats,
+    Player victim, PlayerCombatStats victimStats)
+    {
+        if (victimStats.CancelFavorSteal) return;
+
+        int stealPower = Math.Max(0, thiefStats.Hands + thiefStats.BonusStealTokens);
+        int stolen = Math.Min(stealPower, victim.FavorTokens);
+
+        victim.FavorTokens -= stolen;
+        thief.FavorTokens += stolen;
+        thiefStats.TokensStolen += stolen;
     }
 
     public void AddGodFavorToResolutionList(GodFavor favor)
     {
+        favor.IsCancelled = false;
         FavorsInResolvingOrder.Add(favor);
-        FavorsInResolvingOrder.Sort((a, b) => a.Data.Priority.CompareTo(b.Data.Priority));
+        SortFavorsForResolution();
+    }
+
+    private void SortFavorsForResolution()
+    {
+        FavorsInResolvingOrder.Sort((a, b) =>
+        {
+            int prio = a.Data.Priority.CompareTo(b.Data.Priority);
+            if (prio != 0) return prio; // niedrigere Priorität zuerst
+
+            // Tie-Breaker: Spieler, der diese Runde eröffnet hat, zuerst
+            bool aFirst = a.Owner == BeginningPlayer;
+            bool bFirst = b.Owner == BeginningPlayer;
+            if (aFirst == bFirst) return 0;
+            return aFirst ? -1 : 1;
+        });
     }
 
     public void EndTurn()
