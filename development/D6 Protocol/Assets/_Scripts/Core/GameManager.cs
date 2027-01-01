@@ -22,8 +22,8 @@ public class GameManager : StaticInstance<GameManager>
 
     public Dictionary<string, GodFavorSO> AllGodFavors { get; private set; }
 
-    public Player Player1;
-    public Player Player2;
+    [NonSerialized] public Player Player1;
+    [NonSerialized] public Player Player2;
 
     public int RoundCounter = 1;
     public LinkedList<Player> PlayerOrder { get; private set; }
@@ -31,7 +31,7 @@ public class GameManager : StaticInstance<GameManager>
 
     public DieData[] DiceData = new DieData[6];
 
-    public Player BeginningPlayer;
+    [NonSerialized] public Player BeginningPlayer;
 
     public static event Action<Player> OnActivePlayerChanged;
 

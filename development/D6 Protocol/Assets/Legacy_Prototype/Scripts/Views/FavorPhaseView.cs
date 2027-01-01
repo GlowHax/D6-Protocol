@@ -8,7 +8,7 @@ public class FavorPhaseView : View
     [SerializeField] private Button[] favorOptionButtons = new Button[9];
     [SerializeField] private TMP_Text[] favorTitleTexts = new TMP_Text[3];
 
-    public Player choosingPlayer;
+    [System.NonSerialized] private Player choosingPlayer;
 
     private void Start()
     {
